@@ -160,7 +160,7 @@ export function broadcastsCommand() {
     withErrorHandler(async (opts) => {
       // Both flags set the same audience filter, so one would silently
       // replace the other.
-      if (opts.tagIds && opts.segmentIds) {
+      if (opts.tagIds !== undefined && opts.segmentIds !== undefined) {
         console.error('Pass either --tag-ids or --segment-ids, not both.');
         process.exit(1);
       }
@@ -172,10 +172,17 @@ export function broadcastsCommand() {
         send_at: opts.sendAt || null,
       };
       if (opts.emailTemplateId) body.email_template_id = validateNumericId(opts.emailTemplateId, 'email template ID');
-      if (opts.segmentIds)
+      if (opts.segmentIds !== undefined)
         body.subscriber_filter = [{ type: 'segment', ids: parseIdList(opts.segmentIds, 'segment ID') }];
-      else if (opts.tagIds)
+      else if (opts.tagIds !== undefined)
         body.subscriber_filter = [{ type: 'tag', ids: parseIdList(opts.tagIds, 'tag ID') }];
+      // An empty value, say from an unset shell variable, must not widen the
+      // audience to every subscriber.
+      const filter = body.subscriber_filter?.[0];
+      if (filter && filter.ids.length === 0) {
+        console.error(`Pass at least one ${filter.type} ID with --${filter.type}-ids, or leave it out to email all subscribers.`);
+        process.exit(1);
+      }
 
       if (opts.sendAt) {
         await confirmOrExit(

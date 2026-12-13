@@ -267,6 +267,22 @@ describe('broadcasts create and update still work', () => {
     assert.deepEqual(onlyCall(res).body.subscriber_filter, [{ type: 'segment', ids: [5] }]);
   });
 
+  for (const [flag, value] of [['--segment-ids', ''], ['--tag-ids', ' , ']]) {
+    for (const force of [false, true]) {
+      test(`create rejects ${flag} ${JSON.stringify(value)} ${force ? 'with' : 'without'} --force`, async () => {
+        const res = await runCommand(
+          broadcastsCommand,
+          ['create', '--subject', 'Hi', '--send-at', '2030-01-01T00:00:00Z', flag, value, ...(force ? ['--force'] : [])],
+          { responses: { broadcast: BROADCAST }, answer: force ? undefined : 'y' }
+        );
+        assert.equal(res.calls.length, 0);
+        assert.equal(res.exitCode, 1);
+        assert.equal(res.prompt, '');
+        assert.match(res.err, new RegExp(`at least one .* ID with ${flag}`));
+      });
+    }
+  }
+
   test('create rejects a non-numeric tag ID', async () => {
     const res = await run(['create', '--subject', 'Hi', '--tag-ids', 'vip'], { broadcast: BROADCAST });
     assert.equal(res.calls.length, 0);
