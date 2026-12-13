@@ -237,12 +237,51 @@ describe('tags subscribers', () => {
   });
 });
 
+// ── bulk tags remove ───────────────────────────────────────────────────────
+
+// DELETE /bulk/tags/subscribers answers with only a failures list, so every
+// tagging that isn't in it was removed. The CLI used to count the failures as
+// successes.
+describe('bulk tags remove', () => {
+  const TAGGINGS = [
+    { tag_id: 8, subscriber_id: 1 },
+    { tag_id: 8, subscriber_id: 2 },
+    { tag_id: 8, subscriber_id: 3 },
+  ];
+
+  test('counts every tagging as removed when there are no failures', async () => {
+    const path = tempJson(TAGGINGS);
+    const res = await bulk(['tags', 'remove', '--file', path, '--force'], { failures: [] });
+    assert.match(res.out, /3 succeeded, 0 failed/);
+  });
+
+  test('counts the taggings that did not fail as removed', async () => {
+    const path = tempJson(TAGGINGS);
+    const res = await bulk(['tags', 'remove', '--file', path, '--force'], {
+      failures: [{ tag_id: 8, subscriber_id: 3, errors: ['Subscriber does not exist'] }],
+    });
+    assert.match(res.out, /2 succeeded, 1 failed/);
+    assert.match(res.out, /Subscriber does not exist/);
+  });
+
+  test('reports zero removed when every tagging fails', async () => {
+    const path = tempJson(TAGGINGS);
+    const res = await bulk(['tags', 'remove', '--file', path, '--force'], {
+      failures: TAGGINGS.map((t) => ({ ...t, errors: ['Subscriber does not exist'] })),
+    });
+    assert.match(res.out, /0 succeeded, 3 failed/);
+  });
+});
+
 // ── bulk tags delete ───────────────────────────────────────────────────────
 
+// DELETE /bulk/tags answers with only a failures list, so every tag that isn't
+// in it was deleted. The CLI used to read a tags list the response never has,
+// and always said 0 succeeded.
 describe('bulk tags delete', () => {
   test('DELETEs /bulk/tags', async () => {
     const path = tempJson([{ id: 1 }, { id: 2 }]);
-    const res = await bulk(['tags', 'delete', '--file', path, '--force'], { tags: [{ id: 1 }, { id: 2 }] });
+    const res = await bulk(['tags', 'delete', '--file', path, '--force'], { failures: [] });
     const call = onlyCall(res);
     assert.equal(call.method, 'DELETE');
     assert.equal(call.path, '/v4/bulk/tags');
@@ -250,7 +289,7 @@ describe('bulk tags delete', () => {
 
   test('sends the file contents under a tags key', async () => {
     const path = tempJson([{ id: 1 }, { id: 2 }]);
-    const res = await bulk(['tags', 'delete', '--file', path, '--force'], { tags: [] });
+    const res = await bulk(['tags', 'delete', '--file', path, '--force'], { failures: [] });
     assert.deepEqual(onlyCall(res).body, { tags: [{ id: 1 }, { id: 2 }] });
   });
 
@@ -258,25 +297,41 @@ describe('bulk tags delete', () => {
     const path = tempJson([{ id: 1 }]);
     const res = await bulk(
       ['tags', 'delete', '--file', path, '--callback-url', 'https://example.com/hook', '--force'],
-      { tags: [] }
+      { failures: [] }
     );
     assert.equal(onlyCall(res).body.callback_url, 'https://example.com/hook');
   });
 
   test('omits the callback URL when not given', async () => {
     const path = tempJson([{ id: 1 }]);
-    const res = await bulk(['tags', 'delete', '--file', path, '--force'], { tags: [] });
+    const res = await bulk(['tags', 'delete', '--file', path, '--force'], { failures: [] });
     assert.ok(!('callback_url' in onlyCall(res).body));
   });
 
-  test('reports the success and failure counts', async () => {
+  test('counts every tag as deleted when there are no failures', async () => {
+    const path = tempJson([{ id: 1 }, { id: 2 }, { id: 3 }]);
+    const res = await bulk(['tags', 'delete', '--file', path, '--force'], { failures: [] });
+    assert.match(res.out, /3 succeeded, 0 failed/);
+  });
+
+  test('counts the tags that did not fail as deleted', async () => {
+    const path = tempJson([{ id: 1 }, { id: 2 }, { id: 3 }]);
+    const res = await bulk(['tags', 'delete', '--file', path, '--force'], {
+      failures: [{ errors: ['Tag does not exist'], tag: { id: 3 } }],
+    });
+    assert.match(res.out, /2 succeeded, 1 failed/);
+    assert.match(res.out, /Tag does not exist/);
+  });
+
+  test('reports zero deleted when every tag fails', async () => {
     const path = tempJson([{ id: 1 }, { id: 2 }]);
     const res = await bulk(['tags', 'delete', '--file', path, '--force'], {
-      tags: [{ id: 1 }],
-      failures: [{ id: 2, errors: ['Not found'] }],
+      failures: [
+        { errors: ['Tag does not exist'], tag: { id: 1 } },
+        { errors: ['Tag does not exist'], tag: { id: 2 } },
+      ],
     });
-    assert.match(res.out, /1 succeeded, 1 failed/);
-    assert.match(res.out, /Not found/);
+    assert.match(res.out, /0 succeeded, 2 failed/);
   });
 
   test('reports an async queue when the response is empty', async () => {
